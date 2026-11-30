@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Servicios\Agente;
+use App\Servicios\Comandos;
 use App\Servicios\Db;
+use App\Servicios\Listados;
 use App\Servicios\Pantallas;
 use App\Servicios\Politicas;
 use Illuminate\Http\Request;
@@ -68,7 +70,8 @@ final class AgenteController
                         estado = CASE WHEN estado = 'mantenimiento' THEN estado ELSE 'en_linea' END,
                         ip = COALESCE(CAST(:ip AS inet), ip), mac = COALESCE(CAST(:mac AS macaddr), mac),
                         so = COALESCE(:so, so), cpu_modelo = COALESCE(:cpu, cpu_modelo), cpu_nucleos = COALESCE(:nuc, cpu_nucleos),
-                        ram_gb = COALESCE(:ram, ram_gb), disco_gb = COALESCE(:dgb, disco_gb), disco_tipo = COALESCE(:dt, disco_tipo)
+                        ram_gb = COALESCE(:ram, ram_gb), disco_gb = COALESCE(:dgb, disco_gb), disco_tipo = COALESCE(:dt, disco_tipo),
+                        marca = COALESCE(:marca, marca), modelo = COALESCE(:modelo, modelo), numero_serie = COALESCE(:serie, numero_serie), gpu = COALESCE(:gpu, gpu)
                   WHERE id = :e",
                 ['v' => limpio($d['agente_version'] ?? '', 20) ?: null, 'ip' => $ip, 'mac' => $mac,
                  'so' => limpio($d['so'] ?? '', 80) ?: null, 'cpu' => limpio($hw['cpu_modelo'] ?? '', 120) ?: null,
@@ -76,6 +79,8 @@ final class AgenteController
                  'ram' => ($rr = $num($hw['ram_gb'] ?? null, 1, 8192)) !== null ? (int) round($rr) : null,
                  'dgb' => ($g = $num($hw['disco_gb'] ?? null, 1, 1000000)) !== null ? (int) round($g) : null,
                  'dt' => in_array($hw['disco_tipo'] ?? '', ['SSD', 'HDD', 'NVMe'], true) ? $hw['disco_tipo'] : null,
+                 'marca' => limpio($hw['marca'] ?? '', 60) ?: null, 'modelo' => limpio($hw['modelo'] ?? '', 80) ?: null,
+                 'serie' => limpio($hw['numero_serie'] ?? '', 60) ?: null, 'gpu' => limpio($hw['gpu'] ?? '', 200) ?: null,
                  'e' => $eid]
             );
 
@@ -127,11 +132,56 @@ final class AgenteController
             }
         });
 
+        // Orden remota pendiente (por ahora, solo apagar). Se entrega una sola vez.
+        $comando = Comandos::pendiente($eid);
+        if ($comando !== null) {
+            Comandos::marcarEntregado($eid);
+        }
+
+        // Inventario de archivos pendiente de listar (solo nombre/tipo/tamaño/fecha).
+        $ruta = Listados::pendiente($eid);
+
         return response()->json([
             'ok' => true,
             'intervalo' => Politicas::get('latido_intervalo_seg'),
             'pantalla' => ['activa' => Pantallas::hayVista($eid), 'aviso_visible' => Politicas::get('pantalla_aviso_visible')],
+            'comando' => $comando !== null ? ['tipo' => $comando] : null,
+            'listado' => $ruta !== null ? ['ruta' => $ruta] : null,
         ]);
+    }
+
+    /** El agente sube lo que encontró al listar una ruta (solo metadatos, nunca contenido). */
+    public function listado(Request $r)
+    {
+        $est = Agente::estacion($r);
+        if (!$est) {
+            return response()->json(['ok' => false, 'error' => 'Token no válido'], 401);
+        }
+        $crudo = $r->getContent();
+        if (strlen($crudo) > 2_097_152) {
+            return response()->json(['ok' => false, 'error' => 'Cuerpo demasiado grande'], 413);
+        }
+        $d = json_decode($crudo, true);
+        $d = is_array($d) ? $d : [];
+        $ruta = is_string($d['ruta'] ?? null) ? mb_substr($d['ruta'], 0, 500) : '';
+        $items = null;
+        if (is_array($d['items'] ?? null)) {
+            $items = [];
+            foreach ($d['items'] as $it) {
+                if (!is_array($it) || count($items) >= 2000) {
+                    continue;
+                }
+                $items[] = [
+                    'nombre' => mb_substr((string) ($it['nombre'] ?? ''), 0, 260),
+                    'tipo' => in_array($it['tipo'] ?? '', ['carpeta', 'archivo', 'unidad'], true) ? $it['tipo'] : 'archivo',
+                    'tamano' => is_numeric($it['tamano'] ?? null) ? (int) $it['tamano'] : null,
+                    'modificado' => is_string($it['modificado'] ?? null) ? mb_substr($it['modificado'], 0, 20) : null,
+                ];
+            }
+        }
+        $error = is_string($d['error'] ?? null) ? mb_substr($d['error'], 0, 300) : null;
+        Listados::guardarResultado((int) $est['id'], $ruta, $items, $error);
+        return response()->json(['ok' => true]);
     }
 
     public function pantalla(Request $r)

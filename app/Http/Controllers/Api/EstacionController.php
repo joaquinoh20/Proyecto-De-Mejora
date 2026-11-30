@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Servicios\Agente;
 use App\Servicios\Audit;
+use App\Servicios\Comandos;
 use App\Servicios\Db;
+use App\Servicios\Listados;
 use App\Servicios\Operatividad;
 use App\Servicios\Politicas;
 use App\Servicios\Resumen;
@@ -84,6 +86,7 @@ final class EstacionController extends BaseApi
             'mantenimientos' => Db::todos('SELECT m.*, u.nombre_completo AS tecnico FROM mantenimientos m LEFT JOIN usuarios u ON u.id = m.tecnico_id
                                             WHERE m.estacion_id = :id ORDER BY m.fecha DESC LIMIT 8', ['id' => $id]),
             'proveedores' => Db::todos('SELECT id, razon_social FROM proveedores WHERE activo ORDER BY razon_social'),
+            'apagado_pendiente' => Comandos::estado($id),
         ]);
     }
 
@@ -195,8 +198,10 @@ final class EstacionController extends BaseApi
     public function telemetria(Request $r, int $id)
     {
         $horas = max(1, min(168, (int) $r->query('horas', 24)));
-        // Hasta ~120 puntos: se promedia por intervalos para no enviar miles de filas
-        $paso = max(60, (int) ceil($horas * 3600 / 120));
+        // Hasta ~120 puntos: se promedia por intervalos (mínimo 30 s) según el tiempo que lleva reportando, para que se vea desde los primeros minutos
+        $abarca = Db::fila("SELECT extract(epoch FROM now() - min(tomado_en)) AS s FROM telemetria WHERE estacion_id = :e AND tomado_en > now() - make_interval(hours => :h)",
+            ['e' => $id, 'h' => $horas]);
+        $paso = max(30, (int) ceil(min($horas * 3600, (float) ($abarca['s'] ?? 0)) / 120));
         $filas = Db::todos(
             "SELECT floor(extract(epoch FROM tomado_en) / :paso)::bigint * :paso2 AS t,
                     round(avg(cpu_pct)::numeric, 1) AS cpu, round(avg(ram_pct)::numeric, 1) AS ram,
@@ -283,14 +288,85 @@ final class EstacionController extends BaseApi
             $zip->addFile("$carpeta/requirements.txt", 'requirements.txt');
         }
         $zip->addFromString('config.json', json_encode(['servidor' => $servidor, 'token' => $token, 'intervalo_seg' => 30], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-        $zip->addFromString('iniciar.bat', "@echo off\r\ncd /d \"%~dp0\"\r\necho Instalando librerias (solo la primera vez)...\r\npy -m pip install -r requirements.txt\r\necho Conectando con " . $servidor . " ...\r\npy agent.py --config config.json\r\npause\r\n");
+        foreach (['instalar_agente.ps1', 'desinstalar_agente.ps1'] as $ps) {
+            if (is_file("$carpeta/$ps")) {
+                $zip->addFile("$carpeta/$ps", $ps);
+            }
+        }
+        $zip->addFromString('iniciar.bat', "@echo off\r\ncd /d \"%~dp0\"\r\necho Instalando el agente de AlfaVia en segundo plano...\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0instalar_agente.ps1\"\r\npause\r\n");
+        $zip->addFromString('desinstalar.bat', "@echo off\r\ncd /d \"%~dp0\"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0desinstalar_agente.ps1\"\r\npause\r\n");
+        $zip->addFromString('ejecutar_visible.bat', "@echo off\r\ncd /d \"%~dp0\"\r\necho Modo prueba (con ventana). Cierra esta ventana para detenerlo.\r\npy -m pip install -r requirements.txt\r\npy agent.py --config config.json\r\npause\r\n");
         $zip->addFromString('LEEME.txt', "AlfaVia - Agente de monitoreo para " . $e['codigo_activo'] . " (" . $e['nombre_host'] . ")\r\n\r\n"
-            . "1. Instala Python 3.10 o superior (marca 'Add python.exe to PATH').\r\n2. Haz doble clic en iniciar.bat.\r\n"
-            . "3. En el sistema web veras la estacion pasar a 'Conectado'.\r\n\r\nNo compartas config.json: contiene el token de esta PC.\r\n");
+            . "1. Instala Python 3.10 o superior (marca 'Add python.exe to PATH').\r\n2. Haz doble clic en iniciar.bat UNA sola vez. Cuando diga LISTO puedes cerrar la ventana.\r\n"
+            . "3. El agente queda en segundo plano (sin ventana), se inicia solo al encender la PC y no molesta a quien la usa.\r\n"
+            . "4. En el sistema web veras la estacion pasar a 'Conectado'.\r\n\r\n"
+            . "Registro: %LOCALAPPDATA%\\AlfaVia\\Agente\\agent.log\r\nPara quitarlo: desinstalar.bat\r\nNo compartas config.json: contiene el token de esta PC.\r\n");
         $zip->close();
         $bytes = (string) file_get_contents($tmp);
         @unlink($tmp);
         return $this->ok(['nombre' => 'agente-' . strtolower($e['codigo_activo']) . '.zip', 'base64' => base64_encode($bytes), 'servidor' => $servidor, 'codigo' => $e['codigo_activo']]);
+    }
+
+    /**
+     * Pide apagar esta PC de forma remota. No es instantáneo: la orden se entrega en el siguiente latido
+     * del agente, que avisa a quien usa el equipo con el apagado nativo de Windows (con tiempo para
+     * guardar su trabajo) antes de apagarse.
+     */
+    public function apagar(Request $r, int $id)
+    {
+        $e = Db::fila('SELECT id, codigo_activo, estado FROM estaciones WHERE id = :id AND activo', ['id' => $id]);
+        if (!$e) {
+            return $this->fallo('No existe esa estación.', 404);
+        }
+        if ($e['estado'] !== 'en_linea') {
+            return $this->fallo('La estación no está en línea; no se puede enviar la orden de apagado.');
+        }
+        $usuario = $this->usuario($r);
+        Comandos::solicitar($id, 'apagar', $usuario ? (int) $usuario['id'] : null);
+        Audit::registrar('estacion.apagar_solicitado', 'estacion', $id, ['codigo' => $e['codigo_activo']]);
+        return $this->ok(['mensaje' => 'Se envió la orden de apagado. Se ejecutará en el próximo latido del agente, con aviso previo en esa PC.']);
+    }
+
+    /** Cancela la orden de apagado si el agente todavía no la recogió. */
+    public function cancelarApagado(Request $r, int $id)
+    {
+        $e = Db::fila('SELECT id, codigo_activo FROM estaciones WHERE id = :id AND activo', ['id' => $id]);
+        if (!$e) {
+            return $this->fallo('No existe esa estación.', 404);
+        }
+        $pudo = Comandos::cancelar($id);
+        if ($pudo) {
+            Audit::registrar('estacion.apagar_cancelado', 'estacion', $id, ['codigo' => $e['codigo_activo']]);
+        }
+        return $this->ok(['cancelado' => $pudo, 'mensaje' => $pudo ? 'Orden de apagado cancelada.' : 'El agente ya había recibido la orden; no se pudo cancelar.']);
+    }
+
+    /**
+     * Pide al agente el inventario de una ruta (solo nombre, tipo, tamaño y fecha; nunca el contenido).
+     * Una ruta vacía pide las unidades de disco disponibles.
+     */
+    public function pedirListado(Request $r, int $id)
+    {
+        $e = Db::fila('SELECT id, codigo_activo, estado FROM estaciones WHERE id = :id AND activo', ['id' => $id]);
+        if (!$e) {
+            return $this->fallo('No existe esa estación.', 404);
+        }
+        if ($e['estado'] !== 'en_linea') {
+            return $this->fallo('La estación no está en línea.');
+        }
+        $ruta = limpio($r->input('ruta', ''), 500);
+        Listados::solicitar($id, $ruta);
+        Audit::registrar('estacion.listado_solicitado', 'estacion', $id, ['codigo' => $e['codigo_activo'], 'ruta' => $ruta]);
+        return $this->ok();
+    }
+
+    /** El panel consulta aquí si el agente ya respondió al listado pedido. */
+    public function verListado(Request $r, int $id)
+    {
+        if (!Db::valor('SELECT 1 FROM estaciones WHERE id = :id AND activo', ['id' => $id])) {
+            return $this->fallo('No existe esa estación.', 404);
+        }
+        return $this->ok(['listado' => Listados::estado($id)]);
     }
 
     /** Diagnóstico y operatividad redactados por Gemini (con texto local si no se puede usar). */

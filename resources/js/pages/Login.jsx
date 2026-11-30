@@ -12,7 +12,7 @@ export default function Login() {
   const ubicacion = useLocation();
 
   useEffect(() => {
-    document.title = 'Ingresar · AlfaVía Monitoreo';
+    document.title = 'Ingresar · CCB Monitoreo';
     document.body.classList.add('publico');
     return () => document.body.classList.remove('publico');
   }, []);
@@ -32,7 +32,7 @@ export default function Login() {
 
   return (
     <form className="login" onSubmit={enviar} autoComplete="on">
-      <div className="logo"><img src="/img/logo-alfavia.png" alt="AlfaVía" /></div>
+      <div className="logo"><img src="/img/logo-ccb.png" alt="CCB Constructora" /></div>
       <h1>Monitoreo de equipos</h1>
       <p className="t2">Ingresa con tus credenciales.</p>
       {aviso && <p className="flash" role="status">{aviso}</p>}

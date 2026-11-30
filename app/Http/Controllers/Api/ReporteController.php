@@ -118,7 +118,7 @@ final class ReporteController extends BaseApi
             ]);
             return response($bytes, 200, $cab('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
         }
-        $bytes = Exportador::pdf('AlfaVia S.A.C. - Reporte diario de monitoreo', fd($dia), [
+        $bytes = Exportador::pdf('CCB Constructora - Reporte diario de monitoreo', fd($dia), [
             ['titulo' => 'Resumen del dia', 'cabecera' => ['Indicador', 'Valor'], 'filas' => $kpis],
             ['titulo' => 'Estaciones con riesgo (IA)', 'cabecera' => ['Estacion', 'Ubicacion', 'Prob. falla 7d (%)', 'Nivel', 'Causa probable'], 'filas' => $filasRiesgo],
             ['titulo' => 'Movimientos del dia', 'cabecera' => ['Hora', 'Estacion', 'Evento', 'Detalle'], 'filas' => $filasEv],

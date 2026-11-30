@@ -66,7 +66,7 @@ export default function Politicas() {
 
           <section className="panel" aria-labelledby="t-uso">
             <h2 id="t-uso">Política de uso y monitoreo</h2>
-            <p className="peq">Este sistema monitorea el <strong>estado técnico</strong> de los equipos de AlfaVía S.A.C.: carga de CPU y RAM, temperatura, salud del disco, conexión y dispositivos conectados.</p>
+            <p className="peq">Este sistema monitorea el <strong>estado técnico</strong> de los equipos de CCB Constructora: carga de CPU y RAM, temperatura, salud del disco, conexión y dispositivos conectados.</p>
             <ul className="peq">
               <li>La pantalla de una estación solo se ve bajo demanda, con motivo escrito, por un tiempo limitado y con un aviso visible en esa estación.</li>
               <li>Cada vista de pantalla, cambio de política, ingreso y acción sensible queda registrada en la auditoría.</li>

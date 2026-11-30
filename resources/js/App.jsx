@@ -35,16 +35,21 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/" element={<Protegida permiso="dashboard.ver" titulo="Monitoreo con IA"><Dashboard /></Protegida>} />
-      <Route path="/estaciones" element={<Protegida permiso="estaciones.ver" titulo="Estaciones"><Estaciones /></Protegida>} />
-      <Route path="/estaciones/nueva" element={<Protegida permiso="estaciones.editar" titulo="Nueva estación"><EstacionForm /></Protegida>} />
+      <Route path="/" element={<Protegida permiso="dashboard.ver" titulo="Panel general"><Dashboard vista="general" /></Protegida>} />
+      <Route path="/monitoreo/riesgo" element={<Protegida permiso="dashboard.ver" titulo="Riesgo de falla (ML)"><Dashboard vista="riesgo" /></Protegida>} />
+      <Route path="/monitoreo/alertas" element={<Protegida permiso="dashboard.ver" titulo="Alertas tempranas"><Dashboard vista="alertas" /></Protegida>} />
+      <Route path="/estaciones" element={<Navigate to="/estaciones/red" replace />} />
+      <Route path="/estaciones/red" element={<Protegida permiso="estaciones.ver" titulo="Arquitectura de red"><Estaciones vista="red" /></Protegida>} />
+      <Route path="/estaciones/inventario" element={<Protegida permiso="estaciones.ver" titulo="Inventario de equipos"><Estaciones vista="tabla" /></Protegida>} />
+      <Route path="/estaciones/nueva" element={<Protegida permiso="estaciones.editar" titulo="Registrar estación"><EstacionForm /></Protegida>} />
       <Route path="/estaciones/:id" element={<Protegida permiso="estaciones.ver"><EstacionDetalle /></Protegida>} />
       <Route path="/estaciones/:id/editar" element={<Protegida permiso="estaciones.editar" titulo="Editar estación"><EstacionForm /></Protegida>} />
       <Route path="/historial" element={<Protegida permiso="historial.ver" titulo="Historial de movimientos"><Historial /></Protegida>} />
-      <Route path="/pantallas" element={<Protegida permiso="pantallas.ver" titulo="Pantallas de las estaciones"><Pantallas /></Protegida>} />
-      <Route path="/reportes" element={<Protegida permiso="reportes.ver" titulo="Reporte diario"><Reportes /></Protegida>} />
+      <Route path="/pantallas" element={<Protegida permiso="pantallas.ver" titulo="Pantallas en vivo"><Pantallas /></Protegida>} />
+      <Route path="/reportes" element={<Protegida permiso="reportes.ver" titulo="Reporte diario"><Reportes vista="diario" /></Protegida>} />
+      <Route path="/estaciones/historial-reportes" element={<Protegida permiso="reportes.ver" titulo="Historial de reportes"><Reportes vista="historial" /></Protegida>} />
       <Route path="/politicas" element={<Protegida permiso="politicas.ver" titulo="Políticas de seguridad"><Politicas /></Protegida>} />
-      <Route path="/usuarios" element={<Protegida permiso="usuarios.gestionar" titulo="Usuarios"><Usuarios /></Protegida>} />
+      <Route path="/usuarios" element={<Protegida permiso="usuarios.gestionar" titulo="Usuarios y roles"><Usuarios /></Protegida>} />
       <Route path="/auditoria" element={<Protegida permiso="auditoria.ver" titulo="Auditoría"><Auditoria /></Protegida>} />
       <Route path="/cuenta" element={<Protegida titulo="Mi cuenta"><Cuenta /></Protegida>} />
       <Route path="*" element={<Navigate to="/" replace />} />

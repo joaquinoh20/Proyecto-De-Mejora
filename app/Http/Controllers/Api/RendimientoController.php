@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Servicios\Agente;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -41,18 +42,11 @@ final class RendimientoController extends BaseApi
     /** POST /api/agent/rendimiento */
     public function recibir(Request $r)
     {
-        $codigo = trim((string) $r->header('X-Equipo', ''));
-        $token = preg_match('/^Bearer\s+(\S+)$/i', (string) $r->header('Authorization', ''), $m) ? $m[1] : '';
-        if ($token === '') {
-            return response()->json(['ok' => false, 'error' => 'No autorizado.'], 401);
-        }
-        $est = DB::selectOne(
-            'SELECT id FROM estaciones WHERE agente_token_hash = ? AND activo' . ($codigo !== '' ? ' AND codigo_activo = ?' : ''),
-            $codigo !== '' ? [hash('sha256', $token), $codigo] : [hash('sha256', $token)]
-        );
+        $est = Agente::estacion($r);
         if (!$est) {
-            return response()->json(['ok' => false, 'error' => 'No autorizado.'], 401);
+            return response()->json(['ok' => false, 'error' => 'Token no válido'], 401);
         }
+        $est = (object) ['id' => (int) $est['id']];
         if (strlen($r->getContent()) > 65536) {
             return response()->json(['ok' => false, 'error' => 'Datos demasiado grandes.'], 413);
         }

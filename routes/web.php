@@ -52,6 +52,8 @@ Route::prefix('app-api')->group(function () {
         Route::put('estaciones/{id}', [EstacionController::class, 'update']);
         Route::post('estaciones/{id}/token', [EstacionController::class, 'token']);
         Route::post('estaciones/{id}/agente', [EstacionController::class, 'agente']);
+        Route::post('estaciones/{id}/apagar', [EstacionController::class, 'apagar']);
+        Route::delete('estaciones/{id}/apagar', [EstacionController::class, 'cancelarApagado']);
     });
     Route::post('estaciones/{id}/componentes', [ComponenteController::class, 'accion'])->middleware('alfavia:componentes.editar');
     Route::post('estaciones/{id}/mantenimientos', [MantenimientoController::class, 'store'])->middleware('alfavia:mantenimiento.registrar');
@@ -63,6 +65,8 @@ Route::prefix('app-api')->group(function () {
         Route::post('pantallas/iniciar', [PantallaController::class, 'iniciar']);
         Route::post('pantallas/{id}/cerrar', [PantallaController::class, 'cerrar']);
         Route::get('pantallas/{id}/frame', [PantallaController::class, 'frame']);
+        Route::post('estaciones/{id}/listado', [EstacionController::class, 'pedirListado']);
+        Route::get('estaciones/{id}/listado', [EstacionController::class, 'verListado']);
     });
 
 

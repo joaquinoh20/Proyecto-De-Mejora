@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { qs, urlApi } from '../api.js';
 import { Cargando, Insignia, useApi } from '../ui.jsx';
 
@@ -16,18 +17,22 @@ function Descargas({ fecha }) {
   );
 }
 
-export default function Reportes() {
-  const [fecha, setFecha] = useState(hoy());
-  const [ver, setVer] = useState(hoy());
+export default function Reportes({ vista = 'diario' }) {
+  const ir = useNavigate();
+  const [params] = useSearchParams();
+  const inicial = /^\d{4}-\d{2}-\d{2}$/.test(params.get('fecha') || '') ? params.get('fecha') : hoy();
+  const [fecha, setFecha] = useState(inicial);
+  const [ver, setVer] = useState(inicial);
   const esHoy = ver === hoy();
   // El día actual se refresca solo cada 15 s (sin alargar la sesión); los días pasados no cambian
-  const { datos: d } = useApi(`/reporte${qs({ fecha: ver })}`, { cada: esHoy ? 15000 : 0 });
-  const { datos: h } = useApi('/reporte/historial', { cada: 30000 });
+  const { datos: d } = useApi(`/reporte${qs({ fecha: ver })}`, { cada: esHoy ? 15000 : 0, activo: vista === 'diario' });
+  const { datos: h } = useApi('/reporte/historial', { cada: 30000, activo: vista === 'historial' });
   const KPIS = [['total', 'Estaciones'], ['desconexiones', 'Desconexiones'], ['disp_desc', 'Dispositivos desconectados'], ['cambios', 'Cambios de componentes'], ['alertas', 'Alertas'], ['vistas', 'Vistas de pantalla']];
-  const elegir = (f) => { setFecha(f); setVer(f); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const elegir = (f) => ir(`/reportes?fecha=${f}`);
 
   return (
     <>
+      {vista === 'diario' && <>
       <form className="panel form mt sin-imprimir" onSubmit={(e) => { e.preventDefault(); setVer(fecha); }}>
         <label>Fecha<input type="date" value={fecha} max={hoy()} onChange={(e) => setFecha(e.target.value)} /></label>
         <div className="fila-btn">
@@ -40,7 +45,7 @@ export default function Reportes() {
 
       {!d ? <Cargando /> : (
         <section className="panel mt hoja">
-          <h2>AlfaVía S.A.C. — Monitoreo OSIPTEL · {d.fecha_texto}</h2>
+          <h2>CCB Constructora — Monitoreo OSIPTEL · {d.fecha_texto}</h2>
           <div className="kpis mt">
             {KPIS.map(([k, et]) => <div className="kpi" key={k}><b>{d.resumen[k] ?? 0}</b><span>{et}</span></div>)}
           </div>
@@ -62,8 +67,9 @@ export default function Reportes() {
           <p className="peq t2 mt">Generado por {d.generado_por} el {d.generado_en}. Las probabilidades son estimaciones del modelo, no certezas.</p>
         </section>
       )}
+      </>}
 
-      <section className="panel mt sin-imprimir" aria-labelledby="t-hist">
+      {vista === 'historial' && <section className="panel mt sin-imprimir" aria-labelledby="t-hist">
         <div className="panel-cab">
           <h2 id="t-hist">Historial de reportes</h2>
           <span className="t2 peq">{h ? `Actualizado ${h.ahora.slice(11)}` : ''}</span>
@@ -92,7 +98,7 @@ export default function Reportes() {
             </table></div>
           </>
         )}
-      </section>
+      </section>}
     </>
   );
 }

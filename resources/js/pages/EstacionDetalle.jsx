@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import ArchivosDisco from '../components/ArchivosDisco.jsx';
 import RendimientoVivo from '../components/RendimientoVivo.jsx';
 import SincronizarEquipo from '../components/SincronizarEquipo.jsx';
 import { Cargando, Dialogo, Grafico, Insignia, Medidor, etiquetaEstado, etiquetaNivel, fecha, soloFecha, useApi, useAvisos } from '../ui.jsx';
@@ -10,7 +11,7 @@ const TIPOS = { procesador: 'Procesador', ram: 'Memoria RAM', disco: 'Disco', di
 const ESTADO_COMP = { optimo: ['Óptimo', 'ok'], desgaste: ['Desgaste', 'wn'], critico: ['Crítico', 'rk'], retirado: ['Retirado', 'off'] };
 
 function Telemetria({ id }) {
-  const { datos } = useApi(`/estaciones/${id}/telemetria?horas=24`);
+  const { datos } = useApi(`/estaciones/${id}/telemetria?horas=24`, { cada: 15000 });
   const defs = [['cpu', 'CPU', '%', 0, 100], ['ram', 'RAM', '%', 0, 100], ['temp', 'Temperatura', ' °C', 30, 90], ['salud', 'Salud del disco', '%', 0, 100]];
   return (
     <section className="panel" aria-labelledby="t-tel">
@@ -148,13 +149,13 @@ export default function EstacionDetalle() {
   const { id } = useParams();
   const { puede } = useAuth();
   const { avisar } = useAvisos();
-  const { datos: d, error, recargar } = useApi(`/estaciones/${id}`);
+  const { datos: d, error, recargar } = useApi(`/estaciones/${id}`, { cada: 5000 });
   const [dlg, setDlg] = useState(null);          // 'agregar' | 'mant'
   const [cambiar, setCambiar] = useState(null);  // componente a retirar o intercambiar
   const [token, setToken] = useState(null);
   const [sync, setSync] = useState(false);
 
-  useEffect(() => { document.title = d ? `${d.estacion.codigo_activo} · AlfaVía Monitoreo` : 'Estación · AlfaVía Monitoreo'; }, [d]);
+  useEffect(() => { document.title = d ? `${d.estacion.codigo_activo} · CCB Monitoreo` : 'Estación · CCB Monitoreo'; }, [d]);
   useEffect(() => { setToken(null); }, [id]);
 
   if (error) return <div className="panel"><p>{error}</p><Link className="btn" to="/estaciones">Volver</Link></div>;
@@ -170,9 +171,32 @@ export default function EstacionDetalle() {
     if (r.ok) { setToken(r); recargar(true); } else avisar('error', r.error);
   }
 
+  async function apagarEquipo() {
+    if (!window.confirm(`Se enviará la orden de apagado a ${e.codigo_activo}.\n\nLa PC avisará a quien la esté usando y se apagará en 2 minutos (con tiempo para guardar su trabajo). ¿Continuar?`)) return;
+    const r = await api(`/estaciones/${id}/apagar`, { datos: {} });
+    if (r.ok) { avisar('ok', r.mensaje); recargar(true); } else avisar('error', r.error);
+  }
+
+  async function cancelarApagado() {
+    const r = await api(`/estaciones/${id}/apagar`, { metodo: 'DELETE' });
+    if (r.ok) { avisar(r.cancelado ? 'ok' : 'error', r.mensaje); recargar(true); } else avisar('error', r.error);
+  }
+
+  const apagando = d.apagado_pendiente;
+
   return (
     <>
       <header className="encabezado"><h1>{e.codigo_activo} · {e.nombre_host}</h1></header>
+      {apagando && (
+        <div className="flash flash-error" role="alert">
+          {apagando.entregado
+            ? (e.estado === 'en_linea'
+              ? 'Se envió una orden de apagado a esta PC. Si ya pasaron varios minutos y sigue en línea, revisa que tenga instalada la versión más reciente del agente (vuelve a descargarla desde «Sincronizar equipo») y puedes reintentar abajo.'
+              : 'Se envió la orden de apagado a esta PC; se apagará en los próximos minutos.')
+            : 'Hay una orden de apagado pendiente de entregar a esta PC.'}
+          {!apagando.entregado && puede('estaciones.editar') && <button className="btn peq" type="button" onClick={cancelarApagado}>Cancelar</button>}
+        </div>
+      )}
       <div className="fila-btn">
         <Insignia texto={et} clase={ec} /> <span className="t2">{e.ubicacion} · {e.puesto ?? ''} · último latido {e.hace_latido}</span>
         <span className="encabezado-der" />
@@ -181,6 +205,9 @@ export default function EstacionDetalle() {
         {puede('estaciones.editar') && <Link className="btn peq" to={`/estaciones/${id}/editar`}>Editar</Link>}
         {puede('estaciones.editar') && <button className="btn peq pri" type="button" onClick={() => setSync(true)}>Sincronizar equipo</button>}
         {puede('pantallas.ver') && e.estado === 'en_linea' && <Link className="btn peq pri" to={`/pantallas?estacion=${id}`}>Ver pantalla</Link>}
+        {puede('estaciones.editar') && e.estado === 'en_linea' && !(apagando && !apagando.entregado) && (
+          <button className="btn peq peligro" type="button" onClick={apagarEquipo}>{apagando ? 'Reintentar apagado' : 'Apagar equipo'}</button>
+        )}
       </div>
 
       <SincronizarEquipo id={sync ? Number(id) : null} onCerrar={() => { setSync(false); recargar(true); }} />
@@ -195,6 +222,8 @@ export default function EstacionDetalle() {
       )}
 
       <RendimientoVivo id={id} />
+
+      {puede('pantallas.ver') && e.estado === 'en_linea' && <ArchivosDisco id={id} />}
 
       <div className="cols mt">
         <div>

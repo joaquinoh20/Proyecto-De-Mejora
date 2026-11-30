@@ -39,7 +39,7 @@ function Resumen() {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ vista = 'general' }) {
   const { datos: d, recargar } = useApi('/dashboard', { cada: 10000 });
   const { avisar } = useAvisos();
   const { puede } = useAuth();
@@ -60,25 +60,31 @@ export default function Dashboard() {
 
   return (
     <>
-      {puede('estaciones.editar') && (
+      {vista === 'general' && puede('estaciones.editar') && (
         <div className="fila-btn">
           <button className="btn pri" type="button" onClick={() => setAgregando(true)}>Agregar máquina</button>
-          <Link className="btn" to="/estaciones">Ver todas las estaciones</Link>
+          <Link className="btn" to="/estaciones/red">Ver arquitectura de red</Link>
         </div>
       )}
       <AgregarMaquina abierto={agregando} onCerrar={() => setAgregando(false)} onCreada={(id) => { setAgregando(false); setSincronizando(id); recargar(true); }} />
       <SincronizarEquipo id={sincronizando} onCerrar={() => { setSincronizando(null); recargar(true); }} />
-      <Resumen />
+      {vista === 'general' && <Resumen />}
       {!d ? <Cargando /> : (
         <>
-          <div className="kpis">
+          {vista !== 'alertas' && <div className="kpis">
             <div className="kpi"><b>{d.kpis.linea}</b><span>Estaciones en línea</span></div>
             <div className="kpi"><b>{d.kpis.alertas}</b><span>Alertas abiertas</span></div>
             <div className="kpi"><b>{d.kpis.atencion}</b><span>Estaciones con riesgo según el modelo</span></div>
             <div className="kpi"><b>{d.kpis.riesgo}</b><span>Riesgo promedio de falla (7 días)</span></div>
-          </div>
-          <div className="cols">
-            <section className="panel" aria-labelledby="t-mapa">
+          </div>}
+          {vista === 'general' && (
+            <div className="fila-btn">
+              <Link className="btn" to="/monitoreo/riesgo">Ver riesgo por estación →</Link>
+              <Link className="btn" to="/monitoreo/alertas">Ver alertas ({d.kpis.alertas}) →</Link>
+            </div>
+          )}
+          <div>
+            {vista === 'riesgo' && <section className="panel" aria-labelledby="t-mapa">
               <div className="panel-cab">
                 <h2 id="t-mapa">Estaciones · probabilidad de falla</h2>
                 <span className={`insignia ${d.ml.clase}`}>{d.ml.texto}</span>
@@ -96,8 +102,8 @@ export default function Dashboard() {
                 </div>
               ))}
               <p className="t2 peq mt">El porcentaje es la probabilidad de falla en los próximos 7 días calculada por el modelo de machine learning.</p>
-            </section>
-            <section className="panel" aria-labelledby="t-alertas">
+            </section>}
+            {vista === 'alertas' && <section className="panel" aria-labelledby="t-alertas">
               <h2 id="t-alertas">Alertas tempranas</h2>
               {d.alertas.map((a) => (
                 <div className="alerta" key={a.id}>
@@ -109,7 +115,7 @@ export default function Dashboard() {
                 </div>
               ))}
               {!d.alertas.length && <p className="vacio">Sin alertas abiertas.</p>}
-            </section>
+            </section>}
           </div>
         </>
       )}
